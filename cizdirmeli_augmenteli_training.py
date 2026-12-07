@@ -50,19 +50,15 @@ class breakhis_v1(Dataset):
 
 root_dir = r'C:\Users\abdul\Desktop\melanoma_skin_cancer_ysa\dataset\BreaKHis_v1'
 csv_path = r'C:\Users\abdul\Desktop\melanoma_skin_cancer_ysa\dataset\metadata.csv'
-save_dir = r'C:\Users\abdul\Desktop\melanoma_skin_cancer_ysa\adamw'
+save_dir = r'C:\Users\abdul\Desktop\melanoma_skin_cancer_ysa\augmenteli'
 os.makedirs(save_dir, exist_ok=True)
 
 seed_everything(83)
-BATCH_SIZE = 16
+BATCH_SIZE = 32
 
 transform = {
     'train': transforms.Compose([
-        transforms.RandomResizedCrop(
-            size=(224, 224),
-            scale=(0.85, 1.0),
-            ratio=(0.95, 1.05)
-        ),
+        transforms.Resize((224, 224)),
         transforms.RandomHorizontalFlip(p=0.5),
         transforms.RandomVerticalFlip(p=0.5),
         RandomRightAngleRotation(),
@@ -74,9 +70,6 @@ transform = {
                 hue=0.03
             )
         ], p=0.5),
-        transforms.RandomApply([
-            transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 0.8))
-        ], p=0.2),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ]),
@@ -133,14 +126,17 @@ device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
 model = models.efficientnet_b0(weights='DEFAULT')
 in_features = model.classifier[1].in_features
-model.classifier[1] = nn.Linear(in_features, len_class)
+model.classifier = nn.Sequential(
+    nn.Dropout(p=0.5, inplace=True),
+    nn.Linear(in_features, len_class)
+)
 
 model = model.to(device)
 
-optimizer = optim.AdamW(model.parameters(), lr=0.001, weight_decay=1e-4)
+optimizer = optim.AdamW(model.parameters(), lr=0.00001, weight_decay=1e-2)
 criterion = nn.CrossEntropyLoss()
 
-num_epochs = 15
+num_epochs = 10
 best_val_loss = float('inf')
 best_val_acc = 0.0
 best_model_wts = copy.deepcopy(model.state_dict())
