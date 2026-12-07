@@ -28,6 +28,18 @@ class RandomRightAngleRotation:
         return img.rotate(angle) if angle != 0 else img
 
 
+def prepare_resized_images(df, src_root, dst_root, size=(224, 224)):
+    unique_files = df['filename'].unique()
+    for rel_path in tqdm(unique_files, desc="Görseller 224x224 boyutlandırılıyor"):
+        src_path = os.path.normpath(os.path.join(src_root, rel_path))
+        dst_path = os.path.normpath(os.path.join(dst_root, rel_path))
+        if not os.path.exists(dst_path):
+            os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+            with Image.open(src_path) as img:
+                img = img.convert('RGB').resize(size)
+                img.save(dst_path)
+
+
 class breakhis_v1(Dataset):
     def __init__(self, df, root_dir, transform=None):
         self.paths = [os.path.join(root_dir, p) for p in df['filename'].tolist()]
@@ -49,38 +61,30 @@ class breakhis_v1(Dataset):
 
 
 root_dir = r'C:\Users\abdul\Desktop\melanoma_skin_cancer_ysa\dataset\BreaKHis_v1'
+resized_dir = r'C:\Users\abdul\Desktop\melanoma_skin_cancer_ysa\dataset\BreaKHis_224'
 csv_path = r'C:\Users\abdul\Desktop\melanoma_skin_cancer_ysa\dataset\metadata.csv'
 save_dir = r'C:\Users\abdul\Desktop\melanoma_skin_cancer_ysa\augmenteli'
 os.makedirs(save_dir, exist_ok=True)
 
 seed_everything(83)
-BATCH_SIZE = 32
+BATCH_SIZE = 64
 
 transform = {
     'train': transforms.Compose([
-        transforms.Resize((224, 224)),
         transforms.RandomHorizontalFlip(p=0.5),
         transforms.RandomVerticalFlip(p=0.5),
         RandomRightAngleRotation(),
-        transforms.RandomApply([
-            transforms.ColorJitter(
-                brightness=0.1,
-                contrast=0.1,
-                saturation=0.1,
-                hue=0.03
-            )
-        ], p=0.5),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ]),
     'eval': transforms.Compose([
-        transforms.Resize((224, 224)),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ])
 }
 
 dataframe = pd.read_csv(csv_path)
+prepare_resized_images(dataframe, root_dir, resized_dir, size=(224, 224))
 
 train_df = dataframe[dataframe['grp'] == 'train']
 val_df = dataframe[dataframe['grp'] == 'val']
@@ -103,9 +107,9 @@ train_malignant_bal = pd.concat([
 
 train_df = pd.concat([train_benign_bal, train_malignant_bal], ignore_index=True)
 
-train_dataset = breakhis_v1(df=train_df, root_dir=root_dir, transform=transform['train'])
-val_dataset = breakhis_v1(df=val_df, root_dir=root_dir, transform=transform['eval'])
-test_dataset = breakhis_v1(df=test_df, root_dir=root_dir, transform=transform['eval'])
+train_dataset = breakhis_v1(df=train_df, root_dir=resized_dir, transform=transform['train'])
+val_dataset = breakhis_v1(df=val_df, root_dir=resized_dir, transform=transform['eval'])
+test_dataset = breakhis_v1(df=test_df, root_dir=resized_dir, transform=transform['eval'])
 
 print(f'Train: {len(train_dataset)} | Val: {len(val_dataset)} | Test: {len(test_dataset)}')
 
@@ -126,17 +130,14 @@ device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
 model = models.efficientnet_b0(weights='DEFAULT')
 in_features = model.classifier[1].in_features
-model.classifier = nn.Sequential(
-    nn.Dropout(p=0.5, inplace=True),
-    nn.Linear(in_features, len_class)
-)
+model.classifier[1] = nn.Linear(in_features, len_class)
 
 model = model.to(device)
 
-optimizer = optim.AdamW(model.parameters(), lr=0.00001, weight_decay=1e-2)
+optimizer = optim.AdamW(model.parameters(), lr=0.0001, weight_decay=1e-4)
 criterion = nn.CrossEntropyLoss()
 
-num_epochs = 10
+num_epochs = 15
 best_val_loss = float('inf')
 best_val_acc = 0.0
 best_model_wts = copy.deepcopy(model.state_dict())
